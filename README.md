@@ -2,7 +2,7 @@
 
 **Know before you spend.** SpendLens is a camera-first personal finance app: check whether a purchase fits your plan before you buy, log it after with a receipt photo, and keep budgets, bills and savings goals on track.
 
-> **Status: Phase 1 (foundation and UI).** Everything runs locally on the device with demo data and a **mock AI provider**. There is no backend, no sign-in and no real AI scanning yet. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: Phase 2 (Supabase backend).** Sign-in, a Postgres ledger with Row Level Security, and sync are in place. AI scanning still uses a **mock provider**. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Product pillars
 
@@ -22,6 +22,8 @@ npm install
 npm start          # then press i (iOS), a (Android) or w (web)
 ```
 
+To use the cloud backend, apply `supabase/migrations` to your Supabase project (see [docs/DATABASE.md](docs/DATABASE.md#applying-the-migrations)) and copy `.env.example` to `.env.local` with your project URL and anon key. Without them the app runs local-only.
+
 On first launch choose **Explore with demo data** to see a fully populated account, or **Get started** to go through onboarding (Quick start, Monthly budgeting or Complete setup).
 
 Some native modules (camera, notifications, secure store) need a development build rather than Expo Go once they are used for real in later phases: `npx expo run:ios` / `npx expo run:android`, or `eas build --profile development`.
@@ -34,7 +36,8 @@ Some native modules (camera, notifications, secure store) need a development bui
 | `npm test` | Jest test suite (finance engine, AI schemas, onboarding, demo data) |
 | `npm run typecheck` | TypeScript strict type check |
 | `npm run lint` | ESLint (eslint-config-expo) |
-| `npm run check` | All three of the above |
+| `npm run test:db` | Database tests: migrations, RLS isolation, ledger RPCs and sync on real Postgres (PGlite) |
+| `npm run check` | Lint, typecheck, `npm test` and `npm run test:db` |
 
 ## Tech stack
 
@@ -70,6 +73,6 @@ docs/                  Product, architecture, database, engine, AI, design, secu
 ## Important limitations
 
 - Mock AI only. Scan results are canned samples and are labelled "Demo AI data" everywhere they appear.
-- Data lives only on the device (AsyncStorage). Uninstalling the app deletes it.
+- Without a Supabase project configured, data lives only on the device. Demo data is never uploaded.
 - Single currency per workspace. No exchange rates.
 - Not financial advice. SpendLens shows arithmetic on the numbers you enter; it does not know your real bank balances.
