@@ -149,3 +149,4 @@ left join public.transaction_postings p on p.account_id = a.id
 group by a.id;
 
 grant select on public.account_balances to authenticated;
+revoke all on public.account_balances from anon;
