@@ -16,3 +16,5 @@ export * from './reports';
 export * from './explain';
 export * from './commands';
 export * from './categories';
+export * from './feedback';
+export * from './csv';

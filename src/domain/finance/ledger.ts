@@ -35,6 +35,15 @@ export function isLiquid(type: AccountType): boolean {
   return LIQUID_TYPES.includes(type);
 }
 
+/**
+ * An untracked account records where purchases were paid from without
+ * tracking a balance (quick-start users). It never counts toward funds or
+ * net worth, so no balance claim is ever made for it.
+ */
+export function isUntracked(account: Pick<Account, 'includeInNetWorth' | 'includeInSpendingFunds'>): boolean {
+  return !account.includeInNetWorth && !account.includeInSpendingFunds;
+}
+
 /** Default for "include in available spending funds" when a user creates an account. */
 export function defaultIncludeInSpending(type: AccountType): boolean {
   return ['cash', 'checking', 'digital_bank', 'e_wallet'].includes(type);

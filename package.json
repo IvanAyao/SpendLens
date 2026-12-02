@@ -10,6 +10,7 @@
     "expo": "~58.1.1",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
     "expo-font": "~58.0.12",
     "expo-haptics": "~58.0.8",
     "expo-image-picker": "~58.0.10",
@@ -66,7 +67,12 @@
     ],
     "collectCoverageFrom": [
       "src/domain/**/*.ts",
-      "!src/domain/**/index.ts"
-    ]
+      "src/services/**/*.ts",
+      "!**/index.ts",
+      "!**/__tests__/**"
+    ],
+    "moduleNameMapper": {
+      "^@/(.*)$": "<rootDir>/src/$1"
+    }
   }
 }
