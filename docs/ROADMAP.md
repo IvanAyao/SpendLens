@@ -6,9 +6,11 @@ Project structure, navigation, design system, onboarding (3 paths + demo), home 
 
 Everything is local with clearly labelled mock AI data.
 
-## Phase 2: Backend and persistence
+## Phase 2: Backend and persistence (built)
 
 Supabase Auth, migrations (see DATABASE.md), RLS, accounts and ledger RPCs with idempotency constraints, income/budget/goal persistence, secure image storage, local-to-cloud migration of Phase 1 data. Tests: data isolation (criterion 24), balance consistency, concurrent confirmations (criterion 23 at DB level).
+
+Built: migrations, RLS, ledger RPCs, storage bucket, email/password sign-in, outbox sync, DB tests. Not done: migrating Phase 1 on-device data into a new cloud account (signing in loads the cloud workspace instead), realtime multi-device updates (changes from another device appear on next sign-in or reload).
 
 ## Phase 3: Core AI scanning
 

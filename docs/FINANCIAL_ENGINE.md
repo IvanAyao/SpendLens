@@ -134,7 +134,7 @@ Progress, remaining, required monthly/weekly contribution, estimated completion 
 | 21 | Threshold notifications not duplicated | `reports.test.ts` "notifications" |
 | 22 | Failed scans don't change balances | `receipts.test.ts` "22."; mock provider failure in `schemas.test.ts` |
 | 23 | Concurrent confirmations → one transaction | `assessments.test.ts` "6 & 23." (local; DB unique constraint in Phase 2) |
-| 24 | Users can't access others' data | **Phase 2** (RLS tests) |
+| 24 | Users can't access others' data | `supabase/tests/database.test.ts` → data isolation (`npm run test:db`) |
 | 25 | Net worth has no duplicates | `ledger.test.ts` "25." |
 | 26 | Reports reconcile | `reports.test.ts` "reports" |
 | 27 | No floating-point errors | `money.test.ts` |

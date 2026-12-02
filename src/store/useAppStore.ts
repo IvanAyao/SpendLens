@@ -1,8 +1,11 @@
 /**
- * Local app state (Phase 1). Persists to AsyncStorage on device. Every
- * financial change goes through the pure commands in `@/domain/finance`,
- * so the store holds no financial logic of its own. In Phase 2 these
- * actions call Supabase RPCs that enforce the same rules server-side.
+ * App state. Persists to AsyncStorage on device. Every financial change goes
+ * through the pure commands in `@/domain/finance`, so the store holds no
+ * financial logic of its own.
+ *
+ * Cloud mode (signed in to Supabase): each change is also turned into outbox
+ * operations (`diffOps`) that the sync runner sends to Supabase RPCs, which
+ * enforce the same rules server-side. Demo and local-only modes never sync.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
@@ -37,6 +40,7 @@ import {
 import { nowIso, todayIn } from '@/lib/clock';
 import { newId } from '@/lib/ids';
 import { buildDemoState } from '@/mocks/demoData';
+import { diffOps, type QueuedOp, type SyncOp } from '@/services/sync';
 
 import { buildInitialState, type OnboardingAnswers, type OnboardingPath } from './onboarding';
 
@@ -70,6 +74,20 @@ interface AppState {
   /** Unread in-app alert keys. */
   unreadAlerts: string[];
 
+  /** Signed-in Supabase user whose workspace this is, or null for local/demo. */
+  cloudUserId: string | null;
+  /** Changes not yet confirmed by the server, oldest first. */
+  outbox: QueuedOp[];
+  syncError: string | null;
+  lastSyncedAt: string | null;
+
+  /** Replaces local data with the user's workspace loaded from Supabase. */
+  adoptCloudWorkspace: (
+    userId: string,
+    data: { finance: FinanceState; profile: Profile; prefs: Preferences } | null,
+  ) => void;
+  setOutbox: (outbox: QueuedOp[], info: { syncError?: string | null; synced?: boolean }) => void;
+
   completeOnboarding: (answers: OnboardingAnswers) => void;
   startDemo: (displayName?: string) => void;
   resetAll: () => void;
@@ -85,7 +103,10 @@ interface AppState {
   confirmAssessment: (id: string, accountId: string) => Transaction;
 
   recordReceipt: (input: Omit<ReceiptInput, 'date'>) => ReceiptResult;
-  applyReceiptToEstimate: (txId: string, input: Omit<ReceiptInput, 'date' | 'accountId' | 'idempotencyKey'>) => ReceiptResult;
+  applyReceiptToEstimate: (
+    txId: string,
+    input: Omit<ReceiptInput, 'date' | 'accountId' | 'idempotencyKey'>,
+  ) => ReceiptResult;
 
   setBudget: (plan: BudgetPlan) => void;
   upsertIncomeSource: (s: IncomeSource) => void;
@@ -97,6 +118,23 @@ interface AppState {
 }
 
 const ctx = (): CommandContext => ({ newId, now: nowIso() });
+const queued = (ops: SyncOp[]): QueuedOp[] => ops.map((op) => ({ qid: newId(), op, attempts: 0 }));
+
+export const prefsPayload = (p: Preferences) => ({
+  auto_log_receipts: p.autoLogReceipts,
+  auto_log_estimated_products: p.autoLogEstimatedProducts,
+  ai_processing_consent: p.aiProcessingConsent,
+  delete_images_after_analysis: p.deleteImagesAfterAnalysis,
+});
+
+const LOCAL_RESET = {
+  onboarded: false,
+  isDemo: false,
+  profile: null,
+  finance: null,
+  unreadAlerts: [],
+  prefs: DEFAULT_PREFERENCES,
+};
 
 function requireFinance(s: AppState): FinanceState {
   if (!s.finance) throw new Error('Finish setup first');
@@ -104,10 +142,18 @@ function requireFinance(s: AppState): FinanceState {
 }
 
 /** Runs budget threshold checks after a change and records new actual alerts once. */
-function withAlerts(finance: FinanceState, unread: string[]): { finance: FinanceState; unreadAlerts: string[] } {
+function withAlerts(
+  finance: FinanceState,
+  unread: string[],
+): { finance: FinanceState; unreadAlerts: string[] } {
   const today = todayIn(finance.workspace.timeZone);
   const summary = computeBudgetSummary(finance, monthKey(today));
-  const events = evaluateBudgetAlerts(summary, finance.notificationLog, finance.workspace.currency, nowIso());
+  const events = evaluateBudgetAlerts(
+    summary,
+    finance.notificationLog,
+    finance.workspace.currency,
+    nowIso(),
+  );
   if (events.length === 0) return { finance, unreadAlerts: unread };
   return {
     finance: { ...finance, notificationLog: [...finance.notificationLog, ...events] },
@@ -118,7 +164,20 @@ function withAlerts(finance: FinanceState, unread: string[]): { finance: Finance
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => {
-      const commit = (finance: FinanceState) => set(withAlerts(finance, get().unreadAlerts));
+      /** Every finance change goes through here so cloud mode can queue it for the server. */
+      const update = (finance: FinanceState, extra: Partial<AppState> = {}) => {
+        const s = get();
+        const ops = s.cloudUserId && !s.isDemo && s.finance ? diffOps(s.finance, finance) : [];
+        set({
+          ...extra,
+          finance,
+          ...(ops.length ? { outbox: [...s.outbox, ...queued(ops)] } : {}),
+        });
+      };
+      const commit = (finance: FinanceState) => {
+        const r = withAlerts(finance, get().unreadAlerts);
+        update(r.finance, { unreadAlerts: r.unreadAlerts });
+      };
       return {
         onboarded: false,
         isDemo: false,
@@ -126,25 +185,90 @@ export const useAppStore = create<AppState>()(
         prefs: DEFAULT_PREFERENCES,
         finance: null,
         unreadAlerts: [],
+        cloudUserId: null,
+        outbox: [],
+        syncError: null,
+        lastSyncedAt: null,
+
+        adoptCloudWorkspace: (userId, data) =>
+          set(
+            data
+              ? {
+                  onboarded: true,
+                  isDemo: false,
+                  ...data,
+                  unreadAlerts: [],
+                  cloudUserId: userId,
+                  outbox: [],
+                  syncError: null,
+                  lastSyncedAt: nowIso(),
+                }
+              : { ...LOCAL_RESET, cloudUserId: userId, outbox: [], syncError: null },
+          ),
+        setOutbox: (outbox, info) =>
+          set({
+            outbox,
+            ...(info.syncError !== undefined ? { syncError: info.syncError } : {}),
+            ...(info.synced ? { lastSyncedAt: nowIso() } : {}),
+          }),
 
         completeOnboarding: (answers) => {
           const today = todayIn(answers.timeZone);
+          const profile = { displayName: answers.displayName || 'there', path: answers.path };
+          const finance = buildInitialState(answers, today, newId);
+          const cloud = get().cloudUserId !== null;
           set({
             onboarded: true,
             isDemo: false,
-            profile: { displayName: answers.displayName || 'there', path: answers.path },
-            finance: buildInitialState(answers, today, newId),
+            profile,
+            finance,
             unreadAlerts: [],
+            outbox: cloud
+              ? queued([
+                  { kind: 'bootstrap', state: finance, profile },
+                  { kind: 'savePreferences', prefs: prefsPayload(get().prefs) },
+                ])
+              : [],
           });
         },
         startDemo: (displayName = 'Ana') => {
           const tz = 'Asia/Manila';
           const finance = buildDemoState(todayIn(tz), tz);
-          set({ onboarded: true, isDemo: true, profile: { displayName, path: 'complete' }, unreadAlerts: [], finance });
+          // Demo data is never synced, even when signed in.
+          set({
+            onboarded: true,
+            isDemo: true,
+            profile: { displayName, path: 'complete' },
+            unreadAlerts: [],
+            finance,
+            outbox: [],
+          });
           commit(finance);
         },
-        resetAll: () => set({ onboarded: false, isDemo: false, profile: null, finance: null, unreadAlerts: [], prefs: DEFAULT_PREFERENCES }),
-        setPrefs: (p) => set({ prefs: { ...get().prefs, ...p } }),
+        resetAll: () =>
+          set({
+            ...LOCAL_RESET,
+            cloudUserId: null,
+            outbox: [],
+            syncError: null,
+            lastSyncedAt: null,
+          }),
+        setPrefs: (p) => {
+          const s = get();
+          const prefs = { ...s.prefs, ...p };
+          const sync = s.cloudUserId && !s.isDemo && s.finance;
+          set({
+            prefs,
+            ...(sync
+              ? {
+                  outbox: [
+                    ...s.outbox,
+                    ...queued([{ kind: 'savePreferences', prefs: prefsPayload(prefs) }]),
+                  ],
+                }
+              : {}),
+          });
+        },
         markAlertsRead: () => set({ unreadAlerts: [] }),
 
         addTransaction: (draft) => {
@@ -152,14 +276,21 @@ export const useAppStore = create<AppState>()(
           commit(r.state);
           return r.transaction;
         },
-        updateTransaction: (id, patch) => commit(updateTransaction(requireFinance(get()), id, patch)),
+        updateTransaction: (id, patch) =>
+          commit(updateTransaction(requireFinance(get()), id, patch)),
         deleteTransaction: (id) => commit(deleteTransaction(requireFinance(get()), id)),
 
-        saveAssessment: (a) => set({ finance: saveAssessment(requireFinance(get()), a) }),
-        setAssessmentOutcome: (id, outcome) => set({ finance: setAssessmentOutcome(requireFinance(get()), id, outcome) }),
+        saveAssessment: (a) => update(saveAssessment(requireFinance(get()), a)),
+        setAssessmentOutcome: (id, outcome) =>
+          update(setAssessmentOutcome(requireFinance(get()), id, outcome)),
         confirmAssessment: (id, accountId) => {
           const f = requireFinance(get());
-          const r = confirmAssessmentPurchase(f, id, { accountId, date: todayIn(f.workspace.timeZone) }, ctx());
+          const r = confirmAssessmentPurchase(
+            f,
+            id,
+            { accountId, date: todayIn(f.workspace.timeZone) },
+            ctx(),
+          );
           commit(r.state);
           return r.transaction;
         },
@@ -182,7 +313,7 @@ export const useAppStore = create<AppState>()(
         },
         upsertIncomeSource: (src) => {
           const f = requireFinance(get());
-          set({ finance: { ...f, incomeSources: [...f.incomeSources.filter((x) => x.id !== src.id), src] } });
+          update({ ...f, incomeSources: [...f.incomeSources.filter((x) => x.id !== src.id), src] });
         },
         receiveIncome: (sourceId, amount, accountId, date) => {
           const f = requireFinance(get());
@@ -209,21 +340,26 @@ export const useAppStore = create<AppState>()(
         },
         upsertGoal: (g) => {
           const f = requireFinance(get());
-          set({ finance: { ...f, goals: [...f.goals.filter((x) => x.id !== g.id), g] } });
+          update({ ...f, goals: [...f.goals.filter((x) => x.id !== g.id), g] });
         },
         contributeToGoal: (goalId, amount) => {
           const f = requireFinance(get());
-          set({ finance: addGoalContribution(f, goalId, amount, todayIn(f.workspace.timeZone), ctx()) });
+          update(addGoalContribution(f, goalId, amount, todayIn(f.workspace.timeZone), ctx()));
         },
         payBill: (occurrenceId, accountId) => {
           const f = requireFinance(get());
-          const r = payBill(f, occurrenceId, { accountId, date: todayIn(f.workspace.timeZone) }, ctx());
+          const r = payBill(
+            f,
+            occurrenceId,
+            { accountId, date: todayIn(f.workspace.timeZone) },
+            ctx(),
+          );
           commit(r.state);
           return r.transaction;
         },
         addAccount: (a) => {
           const f = requireFinance(get());
-          set({ finance: { ...f, accounts: [...f.accounts, { ...a, id: newId() }] } });
+          update({ ...f, accounts: [...f.accounts, { ...a, id: newId() }] });
         },
       };
     },
@@ -238,6 +374,9 @@ export const useAppStore = create<AppState>()(
         prefs: s.prefs,
         finance: s.finance,
         unreadAlerts: s.unreadAlerts,
+        cloudUserId: s.cloudUserId,
+        outbox: s.outbox,
+        lastSyncedAt: s.lastSyncedAt,
       }),
     },
   ),
