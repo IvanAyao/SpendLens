@@ -11,7 +11,8 @@
       "bundleIdentifier": "app.spendlens.mobile",
       "infoPlist": {
         "NSCameraUsageDescription": "SpendLens uses the camera to scan products and receipts.",
-        "NSPhotoLibraryUsageDescription": "SpendLens lets you choose receipt and product photos from your library."
+        "NSPhotoLibraryUsageDescription": "SpendLens lets you choose receipt and product photos from your library.",
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
