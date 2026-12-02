@@ -8,20 +8,16 @@ export async function createDb(): Promise<PGlite> {
   const asText = (v: string) => v;
   const db = new PGlite({ parsers: { 1082: asText, 1114: asText, 1184: asText } });
   await db.exec(readFileSync(join(__dirname, 'shim.sql'), 'utf8'));
+  await db.exec(`alter default privileges in schema public grant references, trigger, truncate on tables to anon, authenticated;`);
   const dir = join(__dirname, '..', 'migrations');
   for (const f of readdirSync(dir)
     .filter((x) => x.endsWith('.sql'))
     .sort()) {
     await db.exec(readFileSync(join(dir, f), 'utf8'));
   }
-  // Supabase grants table privileges to API roles by default; RLS then restricts rows.
-  await db.exec(`
-    grant select, insert, update, delete on all tables in schema public to authenticated;
-    revoke insert, update, delete on public.transactions, public.transaction_allocations, public.transaction_postings,
-      public.receipts, public.goal_contributions, public.ai_scan_results, public.ai_usage_records from authenticated;
-    grant select on public.account_balances to authenticated;
-    grant select, insert on storage.objects to authenticated;
-  `);
+  // Like a new Supabase project: API roles get only REFERENCES/TRIGGER/TRUNCATE by
+  // default. The migrations must grant everything the app needs (and revoke TRUNCATE).
+  await db.exec(`grant select, insert, delete on storage.objects to authenticated;`);
   return db;
 }
 

@@ -22,7 +22,7 @@ npm install
 npm start          # then press i (iOS), a (Android) or w (web)
 ```
 
-To use the cloud backend, apply `supabase/migrations` to your Supabase project (see [docs/DATABASE.md](docs/DATABASE.md#applying-the-migrations)) and copy `.env.example` to `.env.local` with your project URL and anon key. Without them the app runs local-only.
+The app is configured for the SpendLens Supabase project (`.env.development` / `.env.production`, public values only). To use another project, apply `supabase/migrations` to it (see [docs/DATABASE.md](docs/DATABASE.md#applying-the-migrations)) and set its URL and anon key in `.env.local`.
 
 On first launch choose **Explore with demo data** to see a fully populated account, or **Get started** to go through onboarding (Quick start, Monthly budgeting or Complete setup).
 

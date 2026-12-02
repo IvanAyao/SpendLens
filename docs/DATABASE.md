@@ -8,6 +8,7 @@ SpendLens stores each user's data in Supabase Postgres. The schema lives in `sup
 | `20261203000200_security.sql` | `owns_workspace()`, RLS policies, grants, assessment-link trigger, `account_balances` view |
 | `20261203000300_ledger_functions.sql` | Ledger RPCs (the only way to write transactions) |
 | `20261203000400_storage.sql` | Private `scan-images` bucket and per-user folder policies |
+| `20261203000500_api_grants.sql` | Explicit API grants (new Supabase projects grant none by default); revokes `TRUNCATE`, which bypasses RLS |
 
 ## Conventions
 
@@ -87,7 +88,9 @@ supabase link --project-ref <your-project-ref>
 supabase db push
 ```
 
-Or paste the four files, in order, into the SQL editor. Then set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in `.env.local` (Project Settings → API).
+Or paste the files, in order, into the SQL editor.
+
+The SpendLens project (`uoqbygskauhhsglxjnop`) has all five applied (2026-12-03). Its public URL and publishable key are committed in `.env.development` and `.env.production`; override them in `.env.local` to point at another project.
 
 ## Later phases
 

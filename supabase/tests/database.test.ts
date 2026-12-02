@@ -331,6 +331,8 @@ describe('ledger rules', () => {
       await expect(q.query('delete from public.transaction_postings')).rejects.toThrow(
         /permission denied/,
       );
+      // TRUNCATE skips RLS, so it must never be allowed.
+      await expect(q.query('truncate public.accounts cascade')).rejects.toThrow(/permission denied/);
     });
   });
 
