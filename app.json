@@ -1,13 +1,18 @@
 {
   "expo": {
-    "name": "spendlens",
+    "name": "SpendLens",
     "slug": "spendlens",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "app.spendlens.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "SpendLens uses the camera to scan products and receipts.",
+        "NSPhotoLibraryUsageDescription": "SpendLens lets you choose receipt and product photos from your library."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -16,10 +21,28 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "app.spendlens.mobile"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SpendLens lets you choose receipt and product photos from your library."
+        }
+      ]
+    ],
+    "scheme": "spendlens",
+    "experiments": {
+      "typedRoutes": false
     }
   }
 }
